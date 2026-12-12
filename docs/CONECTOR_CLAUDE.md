@@ -7,7 +7,7 @@ O `server.js` expõe um servidor MCP em `/mcp`. Com ele, o Claude (claude.ai, ap
 - **Login:** OAuth 2.1. Ao adicionar o conector, o Claude abre uma página do próprio CRM pedindo e-mail e senha. O login é feito no Supabase, igual ao do app.
 - **Empresa:** depois do login, se o usuário tiver mais de uma empresa (tenant), ele escolhe com qual a conexão vai trabalhar. Com uma só, ela é usada direto. Todas as ferramentas ficam presas a essa empresa; para trocar, desconecte e conecte de novo no Claude.
 - **Permissões:** o token entregue ao Claude é a sessão do Supabase do usuário, com a empresa escolhida assinada junto. Todas as consultas passam pelo RLS.
-- **Somente leitura:** nenhuma ferramenta altera dados.
+- **Escrita limitada:** só `cadastrar_cliente` e `incluir_venda` gravam dados. As duas pedem que o Claude confirme com o usuário antes. Nada é editado ou excluído.
 
 ## Ferramentas
 
@@ -21,6 +21,18 @@ O `server.js` expõe um servidor MCP em `/mcp`. Com ele, o Claude (claude.ai, ap
 | `listar_vendas` | Vendas de um período, com total |
 | `listar_oportunidades` | Pipeline por estágio |
 | `listar_contas_a_pagar` | Parcelas de contas a pagar |
+| `listar_produtos` | Produtos e serviços com preço base, para montar a venda |
+| `cadastrar_cliente` | Cadastra cliente novo; recusa se já houver um parecido (nome, CPF ou telefone) até o usuário confirmar |
+| `incluir_venda` | Registra a venda como a tela de Vendas: venda + título a receber pendente + ordem de serviço |
+
+### Incluir uma venda pelo Claude
+
+1. O Claude procura o cliente com `buscar_clientes`.
+2. Se não existir, cadastra com `cadastrar_cliente` (pede os dados e confirma antes).
+3. Monta os itens com `listar_produtos` (preço base, ou o valor informado).
+4. Mostra o resumo (cliente, itens, desconto, total, pagamento, vencimento) e só grava depois da sua confirmação.
+
+O título a receber vence na data da venda, a menos que outra data seja informada. Se o título não puder ser criado, a venda é desfeita.
 
 ## Configuração do servidor
 
