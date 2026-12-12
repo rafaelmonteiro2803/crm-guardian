@@ -1,6 +1,6 @@
 // Ferramentas (somente leitura) expostas ao Claude pelo conector MCP.
-// Cada chamada usa o token do usuário, então o RLS do Supabase limita
-// os dados aos tenants dos quais ele é membro.
+// Cada chamada usa o token do usuário (o RLS do Supabase se aplica) e fica
+// presa à empresa (tenant) escolhida no login da conexão.
 
 import { z } from "zod";
 import { createUserClient } from "./supabase.js";
@@ -27,25 +27,24 @@ const resposta = (dados) => ({ content: [{ type: "text", text: JSON.stringify(da
 const erro = (mensagem) => ({ content: [{ type: "text", text: mensagem }], isError: true });
 
 const dataISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use o formato AAAA-MM-DD");
-const tenantParam = z
-  .string()
-  .optional()
-  .describe("ID da empresa (tenant). Se omitido, usa a primeira empresa do usuário. Veja listar_empresas.");
 
 const leitura = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
-async function contexto(extra, tenantId) {
-  const token = extra.authInfo?.token;
-  if (!token) throw new Error("Sem autenticação");
-  const db = createUserClient(token);
-  const userId = extra.authInfo.extra?.userId;
+// Cliente do Supabase do usuário e empresa da conexão (confere se ele ainda é membro)
+async function contexto(extra) {
+  const { tokenSupabase, tenantId, userId } = extra.authInfo?.extra || {};
+  if (!tokenSupabase || !tenantId) throw new Error("Sem autenticação");
+  const db = createUserClient(tokenSupabase);
 
-  let query = db.from("tenant_members").select("tenant_id, role, tenants(id, nome)").eq("user_id", userId);
-  if (tenantId) query = query.eq("tenant_id", tenantId);
-  const { data, error } = await query.limit(1);
+  const { data, error } = await db
+    .from("tenant_members")
+    .select("role, tenants(nome)")
+    .eq("user_id", userId)
+    .eq("tenant_id", tenantId)
+    .limit(1);
   if (error) throw error;
-  if (!data?.length) throw new Error(tenantId ? "Empresa não encontrada para este usuário." : "Usuário sem empresa vinculada.");
-  return { db, tenantId: data[0].tenant_id, empresa: data[0].tenants?.nome || "" };
+  if (!data?.length) throw new Error("O usuário não tem mais acesso à empresa desta conexão. Conecte de novo.");
+  return { db, tenantId, empresa: data[0].tenants?.nome || "", papel: data[0].role };
 }
 
 async function carregar(db, tabela, tenantId, ajustar = (q) => q) {
@@ -66,21 +65,17 @@ const comTratamento = (fn) => async (args, extra) => {
 
 export function registrarFerramentas(server) {
   server.registerTool(
-    "listar_empresas",
+    "empresa_conectada",
     {
-      title: "Listar empresas",
-      description: "Lista as empresas (tenants) às quais o usuário conectado tem acesso, com o papel dele em cada uma.",
+      title: "Empresa conectada",
+      description:
+        "Mostra a empresa (tenant) com a qual esta conexão trabalha e o usuário conectado. Todas as ferramentas consultam só essa empresa; para usar outra, o usuário precisa reconectar o conector e escolher a empresa no login.",
       inputSchema: {},
       annotations: leitura,
     },
     comTratamento(async (_args, extra) => {
-      const db = createUserClient(extra.authInfo.token);
-      const { data, error } = await db
-        .from("tenant_members")
-        .select("tenant_id, role, tenants(nome)")
-        .eq("user_id", extra.authInfo.extra?.userId);
-      if (error) throw error;
-      return resposta((data || []).map((m) => ({ tenant_id: m.tenant_id, empresa: m.tenants?.nome, papel: m.role })));
+      const { tenantId, empresa, papel } = await contexto(extra);
+      return resposta({ empresa, tenant_id: tenantId, papel, usuario: extra.authInfo.extra?.email || null });
     })
   );
 
@@ -91,13 +86,12 @@ export function registrarFerramentas(server) {
       description:
         "Visão geral do contas a receber (títulos de vendas) e do contas a pagar: totais pagos, pendentes e vencidos, recebido no mês atual e o que vence nos próximos dias.",
       inputSchema: {
-        tenant_id: tenantParam,
         dias_a_frente: z.number().int().min(1).max(90).optional().describe("Janela de 'vence em breve', em dias (padrão 7)."),
       },
       annotations: leitura,
     },
-    comTratamento(async ({ tenant_id, dias_a_frente = 7 }, extra) => {
-      const { db, tenantId, empresa } = await contexto(extra, tenant_id);
+    comTratamento(async ({ dias_a_frente = 7 }, extra) => {
+      const { db, tenantId, empresa } = await contexto(extra);
       const [titulos, parcelas] = await Promise.all([
         carregar(db, "titulos", tenantId),
         carregar(db, "contas_pagar_parcelas", tenantId),
@@ -142,7 +136,6 @@ export function registrarFerramentas(server) {
       description:
         "Lista títulos (parcelas a receber das vendas) com cliente, venda, vencimento, data de pagamento e status. Status 'vencido' = pendente com vencimento anterior a hoje.",
       inputSchema: {
-        tenant_id: tenantParam,
         status: z.enum(["em_aberto", "pendente", "vencido", "pago", "conciliado", "todos"]).optional().describe("Padrão: em_aberto (pendentes + vencidos)."),
         cliente: z.string().optional().describe("Parte do nome do cliente."),
         vencimento_de: dataISO.optional(),
@@ -155,7 +148,7 @@ export function registrarFerramentas(server) {
     },
     comTratamento(async (args, extra) => {
       const { status = "em_aberto", cliente, vencimento_de, vencimento_ate, pagamento_de, pagamento_ate, limite = 100 } = args;
-      const { db, tenantId, empresa } = await contexto(extra, args.tenant_id);
+      const { db, tenantId, empresa } = await contexto(extra);
       const [titulos, vendas, clientes] = await Promise.all([
         carregar(db, "titulos", tenantId, (q) => q.order("data_vencimento", { ascending: true })),
         carregar(db, "vendas", tenantId),
@@ -210,13 +203,12 @@ export function registrarFerramentas(server) {
       title: "Buscar clientes",
       description: "Busca clientes por nome, telefone ou e-mail e mostra contato, quantidade de vendas, total comprado e saldo devedor.",
       inputSchema: {
-        tenant_id: tenantParam,
         busca: z.string().min(1).describe("Parte do nome, telefone ou e-mail."),
       },
       annotations: leitura,
     },
-    comTratamento(async ({ tenant_id, busca }, extra) => {
-      const { db, tenantId, empresa } = await contexto(extra, tenant_id);
+    comTratamento(async ({ busca }, extra) => {
+      const { db, tenantId, empresa } = await contexto(extra);
       const [clientes, vendas, titulos] = await Promise.all([
         carregar(db, "clientes", tenantId),
         carregar(db, "vendas", tenantId),
@@ -254,15 +246,14 @@ export function registrarFerramentas(server) {
       description:
         "Vendas de um cliente com os títulos de cada venda, o saldo devedor por venda e o total devedor. Informe cliente_id (de buscar_clientes) ou o nome.",
       inputSchema: {
-        tenant_id: tenantParam,
         cliente_id: z.string().optional(),
         nome: z.string().optional().describe("Nome do cliente, se não tiver o ID. Precisa identificar um único cliente."),
       },
       annotations: leitura,
     },
-    comTratamento(async ({ tenant_id, cliente_id, nome }, extra) => {
+    comTratamento(async ({ cliente_id, nome }, extra) => {
       if (!cliente_id && !nome) return erro("Informe cliente_id ou nome.");
-      const { db, tenantId, empresa } = await contexto(extra, tenant_id);
+      const { db, tenantId, empresa } = await contexto(extra);
       const clientes = await carregar(db, "clientes", tenantId);
 
       let cli = cliente_id ? clientes.find((c) => c.id === cliente_id) : null;
@@ -320,7 +311,6 @@ export function registrarFerramentas(server) {
       title: "Listar vendas",
       description: "Lista vendas em um período (por data da venda), com cliente, valor e forma de pagamento, e o total do período.",
       inputSchema: {
-        tenant_id: tenantParam,
         de: dataISO.optional().describe("Data inicial (padrão: primeiro dia do mês atual)."),
         ate: dataISO.optional().describe("Data final (padrão: hoje)."),
         cliente: z.string().optional().describe("Parte do nome do cliente."),
@@ -328,8 +318,8 @@ export function registrarFerramentas(server) {
       },
       annotations: leitura,
     },
-    comTratamento(async ({ tenant_id, de, ate, cliente, limite = 100 }, extra) => {
-      const { db, tenantId, empresa } = await contexto(extra, tenant_id);
+    comTratamento(async ({ de, ate, cliente, limite = 100 }, extra) => {
+      const { db, tenantId, empresa } = await contexto(extra);
       const dHoje = hoje();
       const inicio = de || `${dHoje.slice(0, 7)}-01`;
       const fim = ate || dHoje;
@@ -367,13 +357,12 @@ export function registrarFerramentas(server) {
       title: "Listar oportunidades",
       description: "Lista oportunidades do pipeline de vendas com cliente, estágio, valor e data de início.",
       inputSchema: {
-        tenant_id: tenantParam,
         estagio: z.string().optional().describe("Filtra por estágio (ex.: prospecção, negociação, ganho, perdido)."),
       },
       annotations: leitura,
     },
-    comTratamento(async ({ tenant_id, estagio }, extra) => {
-      const { db, tenantId, empresa } = await contexto(extra, tenant_id);
+    comTratamento(async ({ estagio }, extra) => {
+      const { db, tenantId, empresa } = await contexto(extra);
       const [ops, clientes] = await Promise.all([
         carregar(db, "oportunidades", tenantId, (q) => q.order("created_at", { ascending: false })),
         carregar(db, "clientes", tenantId),
@@ -407,15 +396,14 @@ export function registrarFerramentas(server) {
       title: "Listar contas a pagar",
       description: "Lista parcelas de contas a pagar com descrição, fornecedor, vencimento, status e valores.",
       inputSchema: {
-        tenant_id: tenantParam,
         status: z.enum(["em_aberto", "vencido", "pago", "todos"]).optional().describe("Padrão: em_aberto (inclui vencidas)."),
         vencimento_de: dataISO.optional(),
         vencimento_ate: dataISO.optional(),
       },
       annotations: leitura,
     },
-    comTratamento(async ({ tenant_id, status = "em_aberto", vencimento_de, vencimento_ate }, extra) => {
-      const { db, tenantId, empresa } = await contexto(extra, tenant_id);
+    comTratamento(async ({ status = "em_aberto", vencimento_de, vencimento_ate }, extra) => {
+      const { db, tenantId, empresa } = await contexto(extra);
       const [parcelas, contas, fornecedores] = await Promise.all([
         carregar(db, "contas_pagar_parcelas", tenantId, (q) => q.order("data_vencimento", { ascending: true })),
         carregar(db, "contas_pagar", tenantId),

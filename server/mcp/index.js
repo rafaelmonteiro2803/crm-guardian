@@ -20,7 +20,7 @@ export function montarMcp(app) {
 
   const baseUrl = new URL(publicUrl);
   const mcpUrl = new URL("/mcp", baseUrl);
-  const { provider, handleLogin } = createOAuthProvider({ secret });
+  const { provider, handleLogin, handleEmpresa } = createOAuthProvider({ secret });
 
   app.use(
     mcpAuthRouter({
@@ -31,6 +31,7 @@ export function montarMcp(app) {
     })
   );
   app.post("/oauth/login", express.urlencoded({ extended: false }), handleLogin);
+  app.post("/oauth/empresa", express.urlencoded({ extended: false }), handleEmpresa);
 
   const auth = requireBearerAuth({
     verifier: provider,

@@ -5,14 +5,15 @@ O `server.js` expõe um servidor MCP em `/mcp`. Com ele, o Claude (claude.ai, ap
 ## Como funciona
 
 - **Login:** OAuth 2.1. Ao adicionar o conector, o Claude abre uma página do próprio CRM pedindo e-mail e senha. O login é feito no Supabase, igual ao do app.
-- **Permissões:** o token entregue ao Claude é a sessão do Supabase do usuário. Todas as consultas passam pelo RLS, então o Claude só vê as empresas (tenants) das quais o usuário é membro.
+- **Empresa:** depois do login, se o usuário tiver mais de uma empresa (tenant), ele escolhe com qual a conexão vai trabalhar. Com uma só, ela é usada direto. Todas as ferramentas ficam presas a essa empresa; para trocar, desconecte e conecte de novo no Claude.
+- **Permissões:** o token entregue ao Claude é a sessão do Supabase do usuário, com a empresa escolhida assinada junto. Todas as consultas passam pelo RLS.
 - **Somente leitura:** nenhuma ferramenta altera dados.
 
 ## Ferramentas
 
 | Ferramenta | O que faz |
 |---|---|
-| `listar_empresas` | Empresas que o usuário acessa |
+| `empresa_conectada` | Empresa e usuário desta conexão |
 | `resumo_financeiro` | A receber e a pagar: em aberto, vencido, vence nos próximos dias, recebido/pago no mês |
 | `listar_titulos` | Títulos a receber, com filtros por status, cliente, vencimento e data de pagamento |
 | `buscar_clientes` | Clientes por nome, telefone ou e-mail, com total comprado e saldo devedor |
@@ -20,8 +21,6 @@ O `server.js` expõe um servidor MCP em `/mcp`. Com ele, o Claude (claude.ai, ap
 | `listar_vendas` | Vendas de um período, com total |
 | `listar_oportunidades` | Pipeline por estágio |
 | `listar_contas_a_pagar` | Parcelas de contas a pagar |
-
-Todas aceitam `tenant_id` opcional. Sem ele, usa a primeira empresa do usuário, como o app faz.
 
 ## Configuração do servidor
 
