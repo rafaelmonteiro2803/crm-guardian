@@ -12,6 +12,13 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
   const [modalAberto, setModalAberto] = useState(false);
   const [filtroStatus, setFiltroStatus] = useState("nao_pago");
   const [pagando, setPagando] = useState(null);
+  const [removendoDuplicados, setRemovendoDuplicados] = useState(false);
+
+  console.log("FinanceiroPage - onRemoverDuplicados:", typeof onRemoverDuplicados);
+
+  if (typeof onRemoverDuplicados === "undefined") {
+    console.warn("⚠️ AVISO: onRemoverDuplicados NÃO está sendo passado!");
+  }
 
   const abrirModal = (titulo = null) => {
     setEditando(titulo);
