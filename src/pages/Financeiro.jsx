@@ -12,7 +12,7 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
   const [modalAberto, setModalAberto] = useState(false);
   const [filtroStatus, setFiltroStatus] = useState("nao_pago");
   const [pagando, setPagando] = useState(null);
-  const [removendoDuplicados, setRemovendoDuplicados] = useState(false);
+  const [mostrarDuplicados, setMostrarDuplicados] = useState(false);
 
   console.log("FinanceiroPage - onRemoverDuplicados:", typeof onRemoverDuplicados);
 
@@ -34,17 +34,25 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
     onSalvar(form, editando, fecharModal);
   };
 
-  const handleRemoverDuplicados = async () => {
-    if (!confirm("Deseja remover títulos duplicados? Esta ação não pode ser desfeita.")) return;
-    setRemovendoDuplicados(true);
-    try {
-      const removidos = await onRemoverDuplicados();
-      alert(`${removidos} título(s) duplicado(s) removido(s).`);
-    } catch (err) {
-      alert("Erro ao remover duplicados: " + err.message);
-    } finally {
-      setRemovendoDuplicados(false);
+  const handleVerDuplicados = () => {
+    const duplicados = [];
+    const vistos = new Map();
+
+    titulos.forEach((titulo) => {
+      const chave = `${titulo.venda_id}|${titulo.descricao}|${parseFloat(titulo.valor).toFixed(2)}|${titulo.data_vencimento}`;
+      if (vistos.has(chave)) {
+        duplicados.push(titulo);
+      } else {
+        vistos.set(chave, titulo.id);
+      }
+    });
+
+    if (duplicados.length === 0) {
+      alert("Nenhum título duplicado encontrado!");
+      return;
     }
+
+    setMostrarDuplicados(true);
   };
 
   const isVencido = (t) => t.status === "pendente" && new Date(t.data_vencimento) < new Date();
@@ -58,8 +66,22 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
   const qtdPendente = pend.filter((t) => !isVencido(t)).length;
   const qtdVencido = venc.length;
 
-  const titulosFiltrados =
-    filtroStatus === "todos"
+  const titulosFiltrados = (() => {
+    if (mostrarDuplicados) {
+      const duplicados = [];
+      const vistos = new Map();
+      titulos.forEach((titulo) => {
+        const chave = `${titulo.venda_id}|${titulo.descricao}|${parseFloat(titulo.valor).toFixed(2)}|${titulo.data_vencimento}`;
+        if (vistos.has(chave)) {
+          duplicados.push(titulo);
+        } else {
+          vistos.set(chave, titulo.id);
+        }
+      });
+      return duplicados;
+    }
+
+    return filtroStatus === "todos"
       ? titulos
       : filtroStatus === "nao_pago"
       ? titulos.filter((t) => t.status !== "pago" && t.status !== "conciliado")
@@ -70,6 +92,7 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
       : filtroStatus === "pendente"
       ? pend.filter((t) => !isVencido(t))
       : venc;
+  })();
 
   const getClienteDoTitulo = (t) => {
     const venda = vendas.find((v) => v.id === t.venda_id);
@@ -102,12 +125,16 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
           </button>
           {onRemoverDuplicados && (
             <button
-              onClick={handleRemoverDuplicados}
-              disabled={removendoDuplicados}
-              title="Remover títulos duplicados (mesmo cliente, data, valor e vencimento)"
-              className="inline-flex items-center gap-1 bg-orange-600 hover:bg-orange-700 disabled:bg-orange-400 text-white px-3 py-1.5 rounded text-xs font-medium"
+              onClick={handleVerDuplicados}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded text-xs font-medium ${
+                mostrarDuplicados
+                  ? "bg-orange-600 hover:bg-orange-700 text-white border border-orange-700"
+                  : "bg-orange-100 hover:bg-orange-200 text-orange-700 border border-orange-300"
+              }`}
+              title="Filtrar e mostrar apenas títulos duplicados"
             >
-              <Icons.Trash className="w-3 h-3" />Limpar Duplicados
+              <Icons.AlertCircle className="w-3 h-3" />
+              Duplicados ({mostrarDuplicados ? "mostrando" : "verificar"})
             </button>
           )}
         </div>
