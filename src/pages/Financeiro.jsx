@@ -6,7 +6,7 @@ import { PagarTituloModal } from "../components/modals/PagarTituloModal";
 
 const fmtDataISO = (d) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "-");
 
-export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, onMarcarPago, getClienteNome }) {
+export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, onMarcarPago, onRemoverDuplicados, getClienteNome }) {
   const [editando, setEditando] = useState(null);
   const [modalAberto, setModalAberto] = useState(false);
   const [filtroStatus, setFiltroStatus] = useState("nao_pago");
@@ -24,6 +24,19 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
 
   const handleSalvar = (form) => {
     onSalvar(form, editando, fecharModal);
+  };
+
+  const handleRemoverDuplicados = async () => {
+    if (!confirm("Deseja remover títulos duplicados? Esta ação não pode ser desfeita.")) return;
+    setRemovendoDuplicados(true);
+    try {
+      const removidos = await onRemoverDuplicados();
+      alert(`${removidos} título(s) duplicado(s) removido(s).`);
+    } catch (err) {
+      alert("Erro ao remover duplicados: " + err.message);
+    } finally {
+      setRemovendoDuplicados(false);
+    }
   };
 
   const isVencido = (t) => t.status === "pendente" && new Date(t.data_vencimento) < new Date();
@@ -70,14 +83,26 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-gray-700">Financeiro</h2>
-        <button
-          onClick={() => abrirModal()}
-          className="inline-flex items-center gap-1 bg-gray-800 hover:bg-gray-700 text-white px-3 py-1.5 rounded text-xs font-medium"
-        >
-          <Icons.Plus />Novo Título
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => abrirModal()}
+            className="inline-flex items-center gap-1 bg-gray-800 hover:bg-gray-700 text-white px-3 py-1.5 rounded text-xs font-medium"
+          >
+            <Icons.Plus />Novo Título
+          </button>
+          {onRemoverDuplicados && (
+            <button
+              onClick={handleRemoverDuplicados}
+              disabled={removendoDuplicados}
+              title="Remover títulos duplicados (mesmo cliente, data, valor e vencimento)"
+              className="inline-flex items-center gap-1 bg-orange-600 hover:bg-orange-700 disabled:bg-orange-400 text-white px-3 py-1.5 rounded text-xs font-medium"
+            >
+              <Icons.Trash className="w-3 h-3" />Limpar Duplicados
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

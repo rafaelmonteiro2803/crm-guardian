@@ -95,7 +95,7 @@ export function AppShell() {
     carregarVendas, carregarTitulos,
     salvarVenda, excluirVenda,
     salvarTitulo, excluirTitulo,
-    marcarComoPago,
+    marcarComoPago, removerTitulosDuplicados,
   } = useVendas(tenantId, session?.user?.id, adicionarOrdemServico, (osAtualizada) => {
     setOrdensServico((prev) => prev.map((o) => (o.id === osAtualizada.id ? osAtualizada : o)));
   });
