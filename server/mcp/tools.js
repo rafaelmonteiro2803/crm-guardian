@@ -678,4 +678,245 @@ export function registrarFerramentas(server) {
       });
     })
   );
+
+  // ============================================
+  // FERRAMENTAS DE PAGAMENTO DE TÍTULOS
+  // ============================================
+
+  server.registerTool(
+    "listar_titulos_cliente",
+    {
+      title: "Listar títulos do cliente",
+      description: "Lista todos os títulos (a receber) de um cliente específico, mostrando valores, prazos e status",
+      inputSchema: z.object({
+        cliente_id: z.string().describe("ID do cliente"),
+        status_filtro: z
+          .enum(["todos", "pendente", "pago", "vencido"])
+          .optional()
+          .describe("Filtrar por status (padrão: todos)"),
+      }),
+      annotations: leitura,
+    },
+    comTratamento(async (args, extra) => {
+      const { db, tenantId, empresa } = await contexto(extra);
+      let query = db.from("titulos").select("*").eq("tenant_id", tenantId).eq("cliente_id", args.cliente_id);
+
+      if (args.status_filtro && args.status_filtro !== "todos") {
+        query = query.eq("status", args.status_filtro);
+      }
+
+      const { data: titulos, error } = await query.order("data_vencimento", { ascending: false });
+      if (error) throw error;
+
+      const dataHoje = hoje();
+      const comStatus = titulos.map((t) => ({
+        ...t,
+        status_atual: statusTitulo(t, dataHoje),
+        valor: num(t.valor),
+        valor_pago: num(t.valor_pago || 0),
+        saldo: num((t.valor || 0) - (t.valor_pago || 0)),
+      }));
+
+      const totalPendente = soma(comStatus.filter((t) => emAberto(t)), "saldo");
+      const totalPago = soma(comStatus.filter((t) => !emAberto(t)), "valor_pago");
+
+      return resposta({
+        empresa,
+        cliente_id: args.cliente_id,
+        resumo: { total_geral: soma(comStatus, "valor"), total_pago: totalPago, total_pendente: totalPendente },
+        titulos: comStatus,
+      });
+    })
+  );
+
+  server.registerTool(
+    "registrar_pagamento_titulo",
+    {
+      title: "Registrar pagamento de título",
+      description: "Registra um pagamento (total ou parcial) de um título. Se parcial, cria novo título para o saldo",
+      inputSchema: z.object({
+        titulo_id: z.string().describe("ID do título a pagar"),
+        valor_pagamento: z.number().describe("Valor a pagar"),
+        tipo: z.enum(["total", "parcial"]).describe("Se é pagamento total ou parcial"),
+        data_pagamento: dataISO.optional().describe("Data do pagamento (padrão: hoje)"),
+      }),
+      annotations: escrita,
+    },
+    comTratamento(async (args, extra) => {
+      const { db, tenantId, userId } = await contexto(extra);
+
+      const { data: titulo, error: fetchError } = await db
+        .from("titulos")
+        .select("*")
+        .eq("id", args.titulo_id)
+        .eq("tenant_id", tenantId)
+        .single();
+      if (fetchError) throw fetchError;
+      if (!titulo) throw new Error("Título não encontrado");
+
+      const valorTotal = num(titulo.valor);
+      const valorJaPago = num(titulo.valor_pago || 0);
+      const saldoAtual = valorTotal - valorJaPago;
+      const valorPagando = num(args.valor_pagamento);
+
+      if (valorPagando <= 0) throw new Error("Valor deve ser maior que zero");
+      if (valorPagando > saldoAtual) throw new Error(`Valor ${valorPagando} excede saldo de ${saldoAtual}`);
+
+      const novoValorPago = valorJaPago + valorPagando;
+      const novoSaldo = valorTotal - novoValorPago;
+      const novoStatus = novoSaldo <= 0 ? "pago" : "pendente";
+      const dataPagamento = args.data_pagamento || hoje();
+
+      const { error: updateError } = await db
+        .from("titulos")
+        .update({
+          valor_pago: novoValorPago,
+          status: novoStatus,
+          data_pagamento: novoSaldo <= 0 ? dataPagamento : null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", args.titulo_id);
+      if (updateError) throw updateError;
+
+      let novoTitulo = null;
+      if (novoSaldo > 0 && args.tipo === "parcial") {
+        const { data: novoT, error: novoError } = await db
+          .from("titulos")
+          .insert([
+            {
+              cliente_id: titulo.cliente_id,
+              venda_id: titulo.venda_id,
+              descricao: `${titulo.descricao} (saldo)`,
+              valor: novoSaldo,
+              data_vencimento: titulo.data_vencimento,
+              status: "pendente",
+              user_id: userId,
+              tenant_id: tenantId,
+            },
+          ])
+          .select();
+        if (novoError) throw novoError;
+        novoTitulo = novoT?.[0];
+      }
+
+      return resposta({
+        sucesso: true,
+        titulo_original: {
+          id: titulo.id,
+          valor_original: valorTotal,
+          valor_pago_agora: valorPagando,
+          valor_pago_total: novoValorPago,
+          saldo_restante: novoSaldo,
+          status: novoStatus,
+        },
+        ...(novoTitulo ? { novo_titulo_saldo: { id: novoTitulo.id, valor: novoSaldo, status: "pendente" } } : {}),
+      });
+    })
+  );
+
+  server.registerTool(
+    "processar_venda_pagamento",
+    {
+      title: "Processar venda com fluxo de pagamento",
+      description: "Processa venda interrogando se cliente pagará total ou deixará pendente",
+      inputSchema: z.object({
+        cliente_id: z.string().describe("ID do cliente"),
+        descricao_venda: z.string().describe("Descrição da venda"),
+        valor_venda: z.number().describe("Valor total da venda"),
+        cliente_pagara_total: z.boolean().describe("true=cliente paga agora, false=deixa pendente"),
+        data_vencimento: dataISO.optional().describe("Data vencimento (padrão: 30 dias)"),
+      }),
+      annotations: escrita,
+    },
+    comTratamento(async (args, extra) => {
+      const { db, tenantId, userId } = await contexto(extra);
+
+      const valorVenda = num(args.valor_venda);
+      const dataVencimento = args.data_vencimento || somarDias(hoje(), 30);
+
+      const statusTitulo = args.cliente_pagara_total ? "pago" : "pendente";
+      const valorPago = args.cliente_pagara_total ? valorVenda : 0;
+
+      const { data: titulos, error } = await db
+        .from("titulos")
+        .insert([
+          {
+            cliente_id: args.cliente_id,
+            descricao: args.descricao_venda,
+            valor: valorVenda,
+            valor_pago: valorPago,
+            status: statusTitulo,
+            data_vencimento: dataVencimento,
+            data_pagamento: args.cliente_pagara_total ? hoje() : null,
+            user_id: userId,
+            tenant_id: tenantId,
+          },
+        ])
+        .select();
+      if (error) throw error;
+
+      return resposta({
+        titulo_criado: {
+          id: titulos[0].id,
+          valor: valorVenda,
+          status: statusTitulo,
+          data_vencimento: dataVencimento,
+          saldo: args.cliente_pagara_total ? 0 : valorVenda,
+        },
+        fluxo: args.cliente_pagara_total
+          ? "Pagamento total realizado na venda"
+          : `Titulo pendente criado. Vencimento: ${dataVencimento}`,
+      });
+    })
+  );
+
+  server.registerTool(
+    "relatorio_cliente_financeiro",
+    {
+      title: "Relatório financeiro do cliente",
+      description: "Gera relatório completo mostrando todos os títulos, totais e saldo",
+      inputSchema: z.object({
+        cliente_id: z.string().describe("ID do cliente"),
+      }),
+      annotations: leitura,
+    },
+    comTratamento(async (args, extra) => {
+      const { db, tenantId } = await contexto(extra);
+
+      const { data: titulos, error } = await db
+        .from("titulos")
+        .select("*")
+        .eq("tenant_id", tenantId)
+        .eq("cliente_id", args.cliente_id)
+        .order("data_vencimento", { ascending: false });
+      if (error) throw error;
+
+      const dataHoje = hoje();
+      const comStatus = titulos.map((t) => ({
+        id: t.id,
+        descricao: t.descricao,
+        valor: num(t.valor),
+        valor_pago: num(t.valor_pago || 0),
+        saldo: num((t.valor || 0) - (t.valor_pago || 0)),
+        status: statusTitulo(t, dataHoje),
+        data_vencimento: t.data_vencimento,
+      }));
+
+      const totalValor = soma(comStatus, "valor");
+      const totalPago = soma(comStatus, "valor_pago");
+      const totalSaldo = soma(comStatus, "saldo");
+      const vencidos = comStatus.filter((t) => t.status === "vencido").length;
+
+      return resposta({
+        cliente_id: args.cliente_id,
+        resumo: {
+          total_vendas: totalValor,
+          total_pago: totalPago,
+          total_pendente: totalSaldo,
+          titulos_vencidos: vencidos,
+        },
+        titulos: comStatus,
+      });
+    })
+  );
 }
