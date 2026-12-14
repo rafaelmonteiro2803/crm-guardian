@@ -146,10 +146,23 @@ export function useVendas(tenantId, userId, onNovaOS, onAtualizarOS) {
       .reduce((a, t) => a + Number(t.valor), 0);
     const saldo = Number(vendaRel.valor) - totalPago;
     if (saldo > 0.01) {
+      const descricaoSaldo = `${vendaRel.descricao} (saldo)`;
+      const valorSaldoArredondado = parseFloat(saldo.toFixed(2));
+
+      const jáExiste = titulosAtuais.some(
+        (t) =>
+          t.venda_id === vendaRel.id &&
+          t.descricao === descricaoSaldo &&
+          parseFloat(t.valor) === valorSaldoArredondado &&
+          t.status === "pendente"
+      );
+
+      if (jáExiste) return null;
+
       const ts = {
         venda_id: vendaRel.id,
-        descricao: `${vendaRel.descricao} (saldo)`,
-        valor: saldo.toFixed(2),
+        descricao: descricaoSaldo,
+        valor: valorSaldoArredondado.toFixed(2),
         data_emissao: hoje(),
         data_vencimento: dataVencimento || hoje(),
         status: "pendente",
@@ -257,6 +270,30 @@ export function useVendas(tenantId, userId, onNovaOS, onAtualizarOS) {
     return updated;
   };
 
+  const removerTitulosDuplicados = async () => {
+    const duplicados = [];
+    const vistos = new Map();
+
+    titulos.forEach((titulo) => {
+      const chave = `${titulo.venda_id}|${titulo.descricao}|${parseFloat(titulo.valor).toFixed(2)}|${titulo.data_vencimento}`;
+      if (vistos.has(chave)) {
+        duplicados.push(titulo);
+      } else {
+        vistos.set(chave, titulo.id);
+      }
+    });
+
+    if (duplicados.length > 0) {
+      for (const duplicado of duplicados) {
+        await deleteTitulo(duplicado.id);
+      }
+      const titulosAtualizados = titulos.filter((t) => !duplicados.some((d) => d.id === t.id));
+      setTitulos(titulosAtualizados);
+      return duplicados.length;
+    }
+    return 0;
+  };
+
   return {
     vendas,
     setVendas,
@@ -269,5 +306,6 @@ export function useVendas(tenantId, userId, onNovaOS, onAtualizarOS) {
     salvarTitulo,
     excluirTitulo,
     marcarComoPago,
+    removerTitulosDuplicados,
   };
 }

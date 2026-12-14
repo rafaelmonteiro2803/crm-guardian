@@ -52,7 +52,7 @@ export const renderRoute = (viewMode, props) => {
     // Vendas
     vendas, salvarVenda, excluirVenda,
     // Financeiro / Titulos
-    titulos, salvarTitulo, excluirTitulo, marcarComoPago,
+    titulos, salvarTitulo, excluirTitulo, marcarComoPago, removerTitulosDuplicados,
     // Tecnicos
     tecnicos, salvarTecnico, excluirTecnico,
     // Ordens de Serviço
@@ -121,7 +121,7 @@ export const renderRoute = (viewMode, props) => {
     case "documentos":
       return <DocumentosPage vendas={vendas} clientes={clientes} fmtBRL={fmtBRL} />;
     case "financeiro":
-      return <FinanceiroPage titulos={titulos} vendas={vendas} fmtBRL={fmtBRL} onSalvar={salvarTitulo} onExcluir={excluirTitulo} onMarcarPago={marcarComoPago} getClienteNome={getClienteNome} />;
+      return <FinanceiroPage titulos={titulos} vendas={vendas} fmtBRL={fmtBRL} onSalvar={salvarTitulo} onExcluir={excluirTitulo} onMarcarPago={marcarComoPago} onRemoverDuplicados={removerTitulosDuplicados} getClienteNome={getClienteNome} />;
     case "tecnicos":
       return <TecnicosPage tecnicos={tecnicos} onSalvar={salvarTecnico} onExcluir={excluirTecnico} />;
     case "ordens_servico":
