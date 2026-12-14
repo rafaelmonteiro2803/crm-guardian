@@ -332,7 +332,7 @@ export function AppShell() {
           oportunidades, salvarOportunidade, excluirOportunidade, moverOportunidade,
           getClienteNome, getProdutoNome,
           vendas, salvarVenda, excluirVenda,
-          titulos, salvarTitulo: salvarTituloComMovimento, excluirTitulo, marcarComoPago: marcarComoPagoComConciliacao,
+          titulos, salvarTitulo: salvarTituloComMovimento, excluirTitulo, marcarComoPago: marcarComoPagoComConciliacao, removerTitulosDuplicados,
           tecnicos, salvarTecnico, excluirTecnico,
           ordensServico, getTecnicoNome,
           encaminharParaTecnico, concluirOrdemServico, excluirOrdemServico, salvarEvolucao,
