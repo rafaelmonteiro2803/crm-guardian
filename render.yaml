@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: crm-guardian
+    runtime: node
+    plan: free
+
+    # Build config
+    buildCommand: npm run pre-deploy
+    startCommand: npm start
+
+    # Environment variables (usar do dashboard do Render)
+    envVars:
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+      - key: NODE_ENV
+        value: production
+
+    # Ports
+    port: 3000
+
+    # Healthcheck
+    healthCheckPath: /
+
+    # Deployment config
+    autoDeploy: true
+    maxInstances: 1
+    minInstances: 1
+
+    # Pre-deploy hook (roda testes antes de deploy)
+    preDeployCommand: npm run test:integrity
+
+    # Post-deploy hook (validação após deploy)
+    postDeployCommand: echo "✅ Deploy concluído com sucesso!"
+
+    # Disk configuration
+    disk:
+      name: crm-guardian-disk
+      mountPath: /var/data
+      sizeGB: 1
