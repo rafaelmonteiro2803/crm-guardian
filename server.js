@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { montarMcp } from './server/mcp/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -9,14 +10,20 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 const distPath = path.join(__dirname, 'dist');
 
+// Atrás de proxy (Replit etc.): respeita X-Forwarded-* para IP e protocolo
+app.set('trust proxy', 1);
+
 console.log('🚀 Iniciando servidor...');
 console.log('📁 Servindo arquivos de:', distPath);
+
+// Conector MCP (Claude / Claude Duet), antes do fallback da SPA
+montarMcp(app);
 
 // Servir todos os arquivos estáticos do dist/
 app.use(express.static(distPath));
 
 // SPA fallback - qualquer rota que não seja arquivo existente, serve index.html
-app.get('*', (req, res) => {
+app.get('/{*rota}', (req, res) => {
   console.log(`📍 Rota: ${req.path}`);
   res.sendFile(path.join(distPath, 'index.html'), (err) => {
     if (err) {
