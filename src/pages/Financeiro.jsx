@@ -12,9 +12,7 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
   const [modalAberto, setModalAberto] = useState(false);
   const [filtroStatus, setFiltroStatus] = useState("nao_pago");
   const [pagando, setPagando] = useState(null);
-  const [removendoDuplicados, setRemovendoDuplicados] = useState(false);
-  const [duplicadosEncontrados, setDuplicadosEncontrados] = useState([]);
-  const [mostrandoDuplicados, setMostrandoDuplicados] = useState(false);
+  const [mostrarDuplicados, setMostrarDuplicados] = useState(false);
 
   console.log("FinanceiroPage - onRemoverDuplicados:", typeof onRemoverDuplicados);
 
@@ -36,50 +34,25 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
     onSalvar(form, editando, fecharModal);
   };
 
-  const handleRemoverDuplicados = async () => {
-    setRemovendoDuplicados(true);
-    try {
-      const duplicados = [];
-      const vistos = new Map();
+  const handleVerDuplicados = () => {
+    const duplicados = [];
+    const vistos = new Map();
 
-      titulos.forEach((titulo) => {
-        const chave = `${titulo.venda_id}|${titulo.descricao}|${parseFloat(titulo.valor).toFixed(2)}|${titulo.data_vencimento}`;
-        if (vistos.has(chave)) {
-          duplicados.push(titulo);
-        } else {
-          vistos.set(chave, titulo.id);
-        }
-      });
-
-      if (duplicados.length === 0) {
-        alert("Nenhum título duplicado encontrado!");
-        setRemovendoDuplicados(false);
-        return;
+    titulos.forEach((titulo) => {
+      const chave = `${titulo.venda_id}|${titulo.descricao}|${parseFloat(titulo.valor).toFixed(2)}|${titulo.data_vencimento}`;
+      if (vistos.has(chave)) {
+        duplicados.push(titulo);
+      } else {
+        vistos.set(chave, titulo.id);
       }
+    });
 
-      setDuplicadosEncontrados(duplicados);
-      setMostrandoDuplicados(true);
-    } catch (err) {
-      alert("Erro ao verificar duplicados: " + err.message);
-    } finally {
-      setRemovendoDuplicados(false);
+    if (duplicados.length === 0) {
+      alert("Nenhum título duplicado encontrado!");
+      return;
     }
-  };
 
-  const confirmarRemocaoDuplicados = async () => {
-    if (!confirm(`Deseja realmente deletar ${duplicadosEncontrados.length} título(s) duplicado(s)?`)) return;
-
-    setMostrandoDuplicados(false);
-    setRemovendoDuplicados(true);
-    try {
-      const removidos = await onRemoverDuplicados();
-      alert(`${removidos} título(s) duplicado(s) removido(s).`);
-    } catch (err) {
-      alert("Erro ao remover duplicados: " + err.message);
-    } finally {
-      setRemovendoDuplicados(false);
-      setDuplicadosEncontrados([]);
-    }
+    setMostrarDuplicados(true);
   };
 
   const isVencido = (t) => t.status === "pendente" && new Date(t.data_vencimento) < new Date();
@@ -93,8 +66,22 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
   const qtdPendente = pend.filter((t) => !isVencido(t)).length;
   const qtdVencido = venc.length;
 
-  const titulosFiltrados =
-    filtroStatus === "todos"
+  const titulosFiltrados = (() => {
+    if (mostrarDuplicados) {
+      const duplicados = [];
+      const vistos = new Map();
+      titulos.forEach((titulo) => {
+        const chave = `${titulo.venda_id}|${titulo.descricao}|${parseFloat(titulo.valor).toFixed(2)}|${titulo.data_vencimento}`;
+        if (vistos.has(chave)) {
+          duplicados.push(titulo);
+        } else {
+          vistos.set(chave, titulo.id);
+        }
+      });
+      return duplicados;
+    }
+
+    return filtroStatus === "todos"
       ? titulos
       : filtroStatus === "nao_pago"
       ? titulos.filter((t) => t.status !== "pago" && t.status !== "conciliado")
@@ -105,6 +92,7 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
       : filtroStatus === "pendente"
       ? pend.filter((t) => !isVencido(t))
       : venc;
+  })();
 
   const getClienteDoTitulo = (t) => {
     const venda = vendas.find((v) => v.id === t.venda_id);
@@ -137,12 +125,16 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
           </button>
           {onRemoverDuplicados && (
             <button
-              onClick={handleRemoverDuplicados}
-              disabled={removendoDuplicados}
-              title="Remover títulos duplicados (mesmo cliente, data, valor e vencimento)"
-              className="inline-flex items-center gap-1 bg-orange-600 hover:bg-orange-700 disabled:bg-orange-400 text-white px-3 py-1.5 rounded text-xs font-medium"
+              onClick={handleVerDuplicados}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded text-xs font-medium ${
+                mostrarDuplicados
+                  ? "bg-orange-600 hover:bg-orange-700 text-white border border-orange-700"
+                  : "bg-orange-100 hover:bg-orange-200 text-orange-700 border border-orange-300"
+              }`}
+              title="Filtrar e mostrar apenas títulos duplicados"
             >
-              <Icons.Trash className="w-3 h-3" />Limpar Duplicados
+              <Icons.AlertCircle className="w-3 h-3" />
+              Duplicados ({mostrarDuplicados ? "mostrando" : "verificar"})
             </button>
           )}
         </div>
@@ -293,71 +285,6 @@ export function FinanceiroPage({ titulos, vendas, fmtBRL, onSalvar, onExcluir, o
           onSalvar={handleSalvar}
           onFechar={fecharModal}
         />
-      )}
-
-      {mostrandoDuplicados && duplicadosEncontrados.length > 0 && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg border border-gray-200 max-w-2xl w-full max-h-[80vh] overflow-hidden flex flex-col">
-            <div className="bg-orange-50 border-b border-orange-200 p-4">
-              <h3 className="text-sm font-semibold text-orange-800">
-                ⚠️ Títulos Duplicados Encontrados: {duplicadosEncontrados.length}
-              </h3>
-              <p className="text-xs text-orange-700 mt-1">
-                Os seguintes registros serão deletados (mantendo apenas 1 cópia):
-              </p>
-            </div>
-
-            <div className="overflow-y-auto flex-1 p-4">
-              <div className="space-y-3">
-                {duplicadosEncontrados.map((titulo) => {
-                  const venda = vendas.find((v) => v.id === titulo.venda_id);
-                  const cliente = venda ? (getClienteNome?.(venda.cliente_id) || "-") : "-";
-                  return (
-                    <div key={titulo.id} className="bg-orange-50 border border-orange-200 rounded p-3">
-                      <div className="grid grid-cols-2 gap-2 text-sm">
-                        <div>
-                          <span className="text-xs text-gray-500">Cliente:</span>
-                          <p className="font-medium text-gray-800">{cliente}</p>
-                        </div>
-                        <div>
-                          <span className="text-xs text-gray-500">Valor:</span>
-                          <p className="font-medium text-gray-800">R$ {fmtBRL(titulo.valor)}</p>
-                        </div>
-                        <div>
-                          <span className="text-xs text-gray-500">Descrição:</span>
-                          <p className="text-gray-700 truncate">{titulo.descricao}</p>
-                        </div>
-                        <div>
-                          <span className="text-xs text-gray-500">Vencimento:</span>
-                          <p className="text-gray-700">{new Date(titulo.data_vencimento).toLocaleDateString("pt-BR")}</p>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="border-t border-gray-200 p-4 flex gap-2 justify-end bg-gray-50">
-              <button
-                onClick={() => {
-                  setMostrandoDuplicados(false);
-                  setDuplicadosEncontrados([]);
-                }}
-                className="px-4 py-2 border border-gray-200 rounded text-sm hover:bg-gray-100"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={confirmarRemocaoDuplicados}
-                disabled={removendoDuplicados}
-                className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:bg-red-400 text-white rounded text-sm font-medium"
-              >
-                {removendoDuplicados ? "Removendo..." : "Confirmar Remoção"}
-              </button>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );
