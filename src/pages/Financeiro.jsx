@@ -1,3 +1,4 @@
+// v2.1 - Cleanup duplicates feature
 import React, { useState } from "react";
 import { Icons } from "../components/Icons";
 import { DataGrid } from "../components/DataGrid";
